@@ -3,57 +3,52 @@
 import React, { useEffect, useRef } from "react";
 import CovaCup from "./CovaCup";
 
-interface Keyframe {
-  p: number;
-  xVw: number;
-  yVh: number;
-  rotateZ: number; // 2D tilt
-  rotateY: number; // 3D spin angle (degrees)
-  scale: number;
-}
+// Photo ke andar mug kahan hai (0 se 1). Zaroorat ho to tune karo.
+const MUG = { x: 0.447, y: 0.47, h: 0.27, rotate: -15 }; // h = photo width ka hissa
+const PHOTO = "/hero-bg.avif";
+const HAS_CLEAN_PHOTO = false; // bina mug wali photo lagane par true
 
-// Hamesha ascending order (0.0 -> 1.0) mein rakho
-const KEYFRAMES: Keyframe[] = [
-  { p: 0.0, xVw: -2, yVh: 2, rotateZ: -12, rotateY: 0, scale: 1.02 },     // Hero
-  { p: 0.16, xVw: 14, yVh: 4, rotateZ: 8, rotateY: 45, scale: 0.78 },     // Marquee strip
-  { p: 0.34, xVw: 26, yVh: -2, rotateZ: -6, rotateY: 110, scale: 0.62 },  // Favorites top-right
-  { p: 0.56, xVw: 29, yVh: 16, rotateZ: 0, rotateY: 180, scale: 0.74 },   // Editorial dock
-  { p: 0.74, xVw: -12, yVh: -6, rotateZ: -8, rotateY: 220, scale: 0.68 }, // Craft panel entry
-  { p: 0.77, xVw: 21, yVh: -12, rotateZ: 8, rotateY: 245, scale: 0.64 },  // SourceOrigins: Top-right
-  { p: 0.85, xVw: 18, yVh: 2, rotateZ: 11, rotateY: 280, scale: 0.62 },   // Row 01 (ETHIOPIA)
-  { p: 0.93, xVw: 12, yVh: 8, rotateZ: 12, rotateY: 320, scale: 0.64 },   // Row 02/03
-  { p: 1.0, xVw: 6, yVh: 12, rotateZ: 10, rotateY: 360, scale: 0.66 },    // Row 04 (GUATEMALA)
+type Pose = { x: number; y: number; rz: number; ry: number; s: number };
+type Key = Pose & { p: number };
+
+// x = vw, y = vh. p = hero ke BAAD ka scroll (0 se 1)
+const CENTER: Pose = { x: -2, y: 8, rz: 0, ry: 0, s: 1 };
+const KEYS: Key[] = [
+  { p: 0, ...CENTER },
+  { p: 0.08, x: 14, y: 4, rz: 8, ry: 45, s: 0.78 },
+  { p: 0.21, x: 26, y: -2, rz: -6, ry: 110, s: 0.62 },
+  { p: 0.48, x: 29, y: 16, rz: 0, ry: 180, s: 0.74 },
+  { p: 0.69, x: -12, y: -6, rz: -8, ry: 220, s: 0.68 },
+  { p: 0.73, x: 21, y: -12, rz: 8, ry: 245, s: 0.64 },
+  { p: 0.82, x: 18, y: 2, rz: 11, ry: 280, s: 0.62 },
+  { p: 0.92, x: 12, y: 8, rz: 12, ry: 320, s: 0.64 },
+  { p: 1, x: 6, y: 12, rz: 10, ry: 360, s: 0.66 },
 ];
 
-function lerp(a: number, b: number, t: number) {
-  return a + (b - a) * t;
-}
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const smooth = (v: number) => {
+  const t = clamp(v);
+  return t * t * (3 - 2 * t);
+};
+const mix = (a: Pose, b: Pose, t: number): Pose => ({
+  x: lerp(a.x, b.x, t),
+  y: lerp(a.y, b.y, t),
+  rz: lerp(a.rz, b.rz, t),
+  ry: lerp(a.ry, b.ry, t),
+  s: lerp(a.s, b.s, t),
+});
 
-function sampleKeyframes(progress: number) {
-  const clamped = Math.max(0, Math.min(1, progress));
-  for (let i = 0; i < KEYFRAMES.length - 1; i++) {
-    const curr = KEYFRAMES[i];
-    const next = KEYFRAMES[i + 1];
-    if (clamped >= curr.p && clamped <= next.p) {
-      const span = next.p - curr.p || 1;
-      const t = (clamped - curr.p) / span;
-      return {
-        xVw: lerp(curr.xVw, next.xVw, t),
-        yVh: lerp(curr.yVh, next.yVh, t),
-        rotateZ: lerp(curr.rotateZ, next.rotateZ, t),
-        rotateY: lerp(curr.rotateY, next.rotateY, t),
-        scale: lerp(curr.scale, next.scale, t),
-      };
-    }
+function sample(p: number): Pose {
+  for (let i = 0; i < KEYS.length - 1; i++) {
+    const a = KEYS[i];
+    const b = KEYS[i + 1];
+    if (p >= a.p && p <= b.p) return mix(a, b, (p - a.p) / (b.p - a.p));
   }
-  const last = KEYFRAMES[KEYFRAMES.length - 1];
-  return { ...last };
+  return KEYS[KEYS.length - 1];
 }
 
-const SpinCovaCup = CovaCup as React.ComponentType<{
-  className?: string;
-  spinDeg?: number;
-}>;
+const SpinCovaCup = CovaCup as React.ComponentType<{ className?: string }>;
 
 export default function ScrollCoffeeCup() {
   const cupRef = useRef<HTMLDivElement>(null);
@@ -62,47 +57,67 @@ export default function ScrollCoffeeCup() {
     const cup = cupRef.current;
     if (!cup) return;
 
-    let rafId = 0;
-    let current = sampleKeyframes(0);
+    const img = new Image();
+    img.src = PHOTO;
+
+    let raf = 0;
+    let current: Pose | null = null;
 
     const update = () => {
-      const maxScroll = Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight
-      );
-      const progress = window.scrollY / maxScroll;
-      const target = sampleKeyframes(progress);
+      raf = requestAnimationFrame(update);
 
-      const ease = 0.12;
-      current = {
-        xVw: lerp(current.xVw, target.xVw, ease),
-        yVh: lerp(current.yVh, target.yVh, ease),
-        rotateZ: lerp(current.rotateZ, target.rotateZ, ease),
-        rotateY: lerp(current.rotateY, target.rotateY, ease),
-        scale: lerp(current.scale, target.scale, ease),
+      const hero = document.getElementById("hero");
+      const stage = document.getElementById("hero-stage");
+      const photo = document.getElementById("hero-photo");
+      if (!hero || !stage || !photo || !img.naturalWidth || !cup.offsetHeight) return;
+
+      const vw = document.documentElement.clientWidth;
+      const vh = window.innerHeight;
+      const pin = Math.max(1, hero.offsetHeight - vh);
+      const t = clamp(window.scrollY / pin);
+
+      // Mug ki screen position (bg-cover ke hisaab se)
+      const r = stage.getBoundingClientRect();
+      const k = Math.max(r.width / img.naturalWidth, r.height / img.naturalHeight);
+      const iw = img.naturalWidth * k;
+      const ih = img.naturalHeight * k;
+      const hand: Pose = {
+        x: ((r.left + (r.width - iw) / 2 + MUG.x * iw - vw / 2) / vw) * 100,
+        y: ((r.top + (r.height - ih) / 2 + MUG.y * ih - vh / 2) / vh) * 100,
+        rz: MUG.rotate,
+        ry: 0,
+        s: (MUG.h * iw) / cup.offsetHeight,
       };
 
-      cup.style.transform = `translate3d(calc(-50% + ${current.xVw}vw), calc(-50% + ${current.yVh}vh), 0) rotate(${current.rotateZ}deg) scale(${current.scale})`;
-      cup.style.setProperty("--cup-spin", `${current.rotateY}deg`);
+      let target: Pose;
+      if (window.scrollY <= pin) {
+        const start = HAS_CLEAN_PHOTO ? 0.08 : 0.35;
+        target = mix(hand, CENTER, smooth((t - start) / (1 - start)));
+      } else {
+        const max = document.documentElement.scrollHeight - vh;
+        target = sample(clamp((window.scrollY - pin) / Math.max(1, max - pin)));
+      }
 
-      rafId = window.requestAnimationFrame(update);
+      current = current ? mix(current, target, 0.12) : target;
+
+      cup.style.transform = `translate3d(calc(-50% + ${current.x}vw), calc(-50% + ${current.y}vh), 0) rotate(${current.rz}deg) scale(${current.s})`;
+      cup.style.setProperty("--cup-spin", `${current.ry}deg`);
+      cup.style.opacity = String(
+        HAS_CLEAN_PHOTO ? clamp(t / 0.06) : clamp((t - 0.1) / 0.25)
+      );
+      photo.style.opacity = String(1 - smooth((t - 0.1) / 0.45));
     };
 
-    rafId = window.requestAnimationFrame(update);
-    return () => window.cancelAnimationFrame(rafId);
+    raf = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(raf);
   }, []);
 
   return (
     <div
       ref={cupRef}
-      className="pointer-events-none fixed left-1/2 top-1/2 z-30 hidden opacity-100 will-change-transform md:block"
-      style={{
-        transform:
-          "translate3d(calc(-50% - 2vw), calc(-50% + 2vh), 0) rotate(-12deg) scale(1.02)",
-        ["--cup-spin" as string]: "0deg",
-      }}
+      className="pointer-events-none fixed left-1/2 top-1/2 z-30 hidden opacity-0 will-change-transform lg:block"
     >
-      <SpinCovaCup className="w-[230px] select-none drop-shadow-[0_32px_48px_rgba(0,0,0,0.45)] lg:w-[310px]" />
+      <SpinCovaCup className="w-[310px] select-none drop-shadow-[0_32px_48px_rgba(0,0,0,0.45)]" />
     </div>
   );
 }
